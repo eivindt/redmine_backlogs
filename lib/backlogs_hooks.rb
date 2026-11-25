@@ -85,32 +85,34 @@ module BacklogsHooks
 
           return '' unless Backlogs.configured?(issue.project)
 
-          snippet = ''
+          rows = []
 
           project = context[:project]
 
           if issue.is_story?
-            snippet += "<tr><th>#{l(:field_story_points)}</th><td>#{RbStory.find(issue.id).points_display}</td>"
+            row = [['story-points', l(:field_story_points), RbStory.find(issue.id).points_display]]
             unless issue.remaining_hours.nil?
-              snippet += "<th>#{l(:field_remaining_hours)}</th><td>#{l_hours(issue.remaining_hours)}</td>"
+              row << ['remaining-hours', l(:field_remaining_hours), l_hours(issue.remaining_hours)]
             end
-            snippet += "</tr>"
+            rows << row
+
             vbe = issue.velocity_based_estimate
-            snippet += "<tr><th>#{l(:field_velocity_based_estimate)}</th><td>#{vbe ? vbe.to_s + ' days' : '-'}</td></tr>"
+            rows << [['velocity-based-estimate', l(:field_velocity_based_estimate), vbe ? vbe.to_s + ' days' : '-']]
 
             unless issue.release_id.nil?
               release = RbRelease.find(issue.release_id)
-              snippet += "<tr><th>#{l(:field_release)}</th><td>#{link_to(release.name, url_for_prefix_in_hooks + url_for({:controller => 'rb_releases', :action => 'show', :release_id => release}))}</td>"
+              release_link = link_to(release.name, url_for_prefix_in_hooks + url_for({:controller => 'rb_releases', :action => 'show', :release_id => release}))
               relation_translate = l("label_release_relationship_#{RbStory.find(issue.id).release_relationship}")
-              snippet += "<th>#{l(:field_release_relationship)}</th><td>#{relation_translate}</td></tr>"
+              rows << [['release', l(:field_release), release_link],
+                       ['release-relationship', l(:field_release_relationship), relation_translate]]
             end
           end
 
           if issue.is_task? && User.current.allowed_to?(:update_remaining_hours, project) != nil
-            snippet += "<tr><th>#{l(:field_remaining_hours)}</th><td>#{issue.remaining_hours}</td></tr>"
+            rows << [['remaining-hours', l(:field_remaining_hours), issue.remaining_hours]]
           end
 
-          return snippet
+          return issue_attribute_rows(rows)
         rescue => e
           exception(context, e)
           return ''
@@ -426,6 +428,40 @@ module BacklogsHooks
             end
           end
         end
+      end
+
+      # Redmine 4.1 renders the issue attributes section as nested divs
+      # (IssuesHelper::IssueFieldsRows); earlier versions render it as a
+      # table whose hooks must emit table rows
+      ISSUE_ATTRIBUTES_USE_DIVS =
+        Redmine::VERSION::MAJOR > 4 ||
+        (Redmine::VERSION::MAJOR == 4 && Redmine::VERSION::MINOR >= 1)
+
+      private
+
+      # rows: one or two [css_class, label, value] cells per row
+      def issue_attribute_rows(rows)
+        if ISSUE_ATTRIBUTES_USE_DIVS
+          rows.collect {|cells|
+            left, right = cells
+            content_tag('div',
+                        content_tag('div', issue_attribute_cell(left), :class => 'splitcontentleft') +
+                        content_tag('div', right ? issue_attribute_cell(right) : ''.html_safe, :class => 'splitcontentright'),
+                        :class => 'splitcontent')
+          }.reduce(''.html_safe, &:+)
+        else
+          rows.collect {|cells|
+            '<tr>' + cells.collect {|_css_class, label, value| "<th>#{label}</th><td>#{value}</td>"}.join + '</tr>'
+          }.join
+        end
+      end
+
+      def issue_attribute_cell(cell)
+        css_class, label, value = cell
+        content_tag('div',
+                    content_tag('div', "#{label}:", :class => 'label') +
+                    content_tag('div', value.to_s, :class => 'value'),
+                    :class => "#{css_class} attribute")
       end
 
     end
