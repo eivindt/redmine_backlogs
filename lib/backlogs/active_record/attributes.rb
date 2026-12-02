@@ -28,7 +28,7 @@ module Backlogs
       end
       def journalized_update_attribute(attrib, v)
         self.init_journal(User.current)
-        return self.update(attrib, v)
+        return self.update_attribute(attrib, v)
       end
     end
   end
